@@ -41,6 +41,11 @@
       "focus": "Class overall helped with the website."
     },
     {
+      "role": "Neko.js",
+      "name": "Louis Abraham",
+      "focus": "A JavaScript reimplementation of the classic Neko desktop pet for the web."
+    },
+    {
       "role": "AI Integration",
       "name": "Gemini Enterprise",
       "focus": "Technical Optimization"
