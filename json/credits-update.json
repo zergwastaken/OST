@@ -59,6 +59,11 @@
   "updates": [
     {
       "date": "30NOV26",
+      "version": "v3.0.6",
+      "description": "<b>New Timer Button!:</b> I have added a restart button and have also changed the buttons from text to icons."
+    },
+    {
+      "date": "30NOV26",
       "version": "v3.0.5",
       "description": "<b>Added BOMBOCLAT! 💥</b>"
     },
