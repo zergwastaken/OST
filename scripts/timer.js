@@ -1,6 +1,9 @@
 let timers = [];
+
 let emojiOptions = ["⛴️", "🚤", "🚁", "✈️", "🚀"];
+
 let timersContainer = document.getElementById('timers-container');
+
 const timerStorageKey = 'timers';
 
 function setTimerStorageStatus(message) {
@@ -69,7 +72,6 @@ function normalizeStoredTimers(storedTimers) {
             expiredTimers.push(timer);
         }
     });
-
     return { timers: loadedTimers, expiredTimers };
 }
 
@@ -95,7 +97,6 @@ function loadLocal() {
 // Keep open timer tabs in sync without periodically overwriting the saved timer list.
 window.addEventListener('storage', event => {
     if (event.key !== timerStorageKey && event.key !== null) return;
-
     try {
         if (event.key === null || event.newValue === null) {
             timers = [];
@@ -207,6 +208,7 @@ function submitCustomTimerForm() {
 function getPreviousMinuteStart(now) { const start = new Date(now); start.setSeconds(0, 0); if (start.getTime() > now) start.setMinutes(start.getMinutes() - 1); return start.getTime(); }
 function getNextMinuteStart(now) { const start = new Date(now); start.setSeconds(0, 0); if (start.getTime() <= now) start.setMinutes(start.getMinutes() + 1); return start.getTime(); }
 function getNext30sStart(now) { const sec = Math.ceil(now / 1000); const nextMultiple = Math.ceil(sec / 30) * 30; return nextMultiple * 1000; }
+
 function getAlignedStart(now, mode) {
     switch (mode) {
         case 'prev': return getPreviousMinuteStart(now);
@@ -215,6 +217,7 @@ function getAlignedStart(now, mode) {
         case 'immediate': default: return now;
     }
 }
+
 function getSavedStartMode() {
     const saved = localStorage.getItem('startAlign');
     if (saved) return saved;
@@ -256,6 +259,18 @@ function toggleTimer(currentTimer) {
 function resetTimer(currentTimer) {
     currentTimer.expired = false; currentTimer.expiredAt = null; currentTimer.timeLeft = currentTimer.duration; currentTimer.endTime = null; currentTimer.paused = true;
     renderTimers(); saveLocal();
+    try { window.stopActiveAlarm(); } catch(e) {}
+}
+
+function restartTimer(currentTimer) {
+    const now = Date.now();
+    currentTimer.expired = false;
+    currentTimer.expiredAt = null;
+    currentTimer.timeLeft = currentTimer.duration;
+    currentTimer.endTime = now + currentTimer.duration * 1000;
+    currentTimer.paused = false;
+    renderTimers();
+    saveLocal();
     try { window.stopActiveAlarm(); } catch(e) {}
 }
 
@@ -305,8 +320,15 @@ function checkExpiredTimers() {
     }
 }
 
-function timerLoop() {
-    updateTimers();
+// Performance Throttling: Stores timestamp of the last executed update
+let lastUpdateTime = 0;
+
+function timerLoop(timestamp) {
+    // Only execute state calculations and DOM sweeps at maximum once every 100ms
+    if (timestamp - lastUpdateTime >= 100) {
+        updateTimers();
+        lastUpdateTime = timestamp;
+    }
     requestAnimationFrame(timerLoop);
 }
 
@@ -314,7 +336,13 @@ function updateTimers() {
     if (timers.length === 0) return;
     timers.forEach(currentTimer => {
         if (currentTimer.timerTextElement) {
-            currentTimer.timerTextElement.textContent = formatTime(getRemainingSeconds(currentTimer));
+            const remaining = getRemainingSeconds(currentTimer);
+            
+            // State Cache Verification: Only update DOM text if numerical value shifted
+            if (currentTimer._lastRenderedTime !== remaining) {
+                currentTimer._lastRenderedTime = remaining;
+                currentTimer.timerTextElement.textContent = formatTime(remaining);
+            }
         }
     });
     checkExpiredTimers();
@@ -388,15 +416,17 @@ function renderTimerCard(currentTimer){
     
     const buttonDiv = document.createElement("div"); buttonDiv.classList.add("inline-div"); timerCard.appendChild(buttonDiv);
     const timerText = document.createElement("h2"); timerText.classList.add("timer-text"); currentTimer.timerTextElement = timerText;
-    const timeleft = getRemainingSeconds(currentTimer); timerText.textContent = formatTime(timeleft);
+    
+    // Explicitly seed the state cache during rendering
+    const timeleft = getRemainingSeconds(currentTimer); 
+    currentTimer._lastRenderedTime = timeleft;
+    timerText.textContent = formatTime(timeleft);
     
     timerText.addEventListener('click', () => {
         if (currentTimer._editing) return;
         currentTimer._editing = true;
         
-        // 1. Capture the exact initial string so we have something to check against
         const initialText = formatTime(getRemainingSeconds(currentTimer));
-        
         const input = document.createElement('input'); 
         input.type = 'text'; 
         input.className = 'timer-edit-input'; 
@@ -408,14 +438,13 @@ function renderTimerCard(currentTimer){
         
         function finishEditing(apply) {
             currentTimer._editing = false;
-            
-            // 2. Fail-safe: Only apply the change if the text was actually modified
             if (apply && input.value.trim() !== initialText) {
                 const parsed = parseTimeString(input.value.trim());
                 if (parsed !== null) applyNewRemainingTime(currentTimer, parsed);
             }
-            
-            timerText.textContent = formatTime(getRemainingSeconds(currentTimer)); 
+            const updatedRemaining = getRemainingSeconds(currentTimer);
+            currentTimer._lastRenderedTime = updatedRemaining;
+            timerText.textContent = formatTime(updatedRemaining); 
             input.replaceWith(timerText); 
             saveLocal(); 
             renderTimers();
@@ -429,17 +458,60 @@ function renderTimerCard(currentTimer){
         input.addEventListener('blur', () => finishEditing(true));
     });
     
-    const toggleButton = document.createElement("button"); toggleButton.classList.add("btn"); currentTimer.toggleButtonElement = toggleButton;
-    if (currentTimer.expired) { toggleButton.textContent = "Restart"; toggleButton.classList.add("start-btn"); toggleButton.classList.remove("pause-btn"); } 
-    else if (currentTimer.paused) { toggleButton.textContent = "Start"; toggleButton.classList.add("start-btn"); toggleButton.classList.remove("pause-btn"); } 
-    else { toggleButton.textContent = "Pause"; toggleButton.classList.add("pause-btn"); toggleButton.classList.remove("start-btn"); }
+    // Play / Pause Toggle Button
+    const toggleButton = document.createElement("button"); 
+    toggleButton.classList.add("btn"); 
+    currentTimer.toggleButtonElement = toggleButton;
     
+    const playPauseIcon = document.createElement("i");
+    if (currentTimer.expired || currentTimer.paused) { 
+        playPauseIcon.className = "fa-solid fa-play";
+        toggleButton.classList.add("start-btn"); 
+        toggleButton.classList.remove("pause-btn"); 
+        toggleButton.title = "Start";
+    } else { 
+        playPauseIcon.className = "fa-solid fa-pause";
+        toggleButton.classList.add("pause-btn"); 
+        toggleButton.classList.remove("start-btn"); 
+        toggleButton.title = "Pause";
+    }
+    toggleButton.appendChild(playPauseIcon);
     toggleButton.addEventListener('click', function() { toggleTimer(currentTimer); });
-    const resetButton = document.createElement("button"); resetButton.classList.add("reset-btn", "btn"); resetButton.textContent = "Reset"; resetButton.addEventListener('click', function() { resetTimer(currentTimer); });
-    const removeButton = document.createElement("button"); removeButton.classList.add("remove-btn", "btn"); removeButton.textContent = "Remove"; removeButton.addEventListener('click', function() { removeTimer(currentTimer); });
+
+    // Reset Button
+    const resetButton = document.createElement("button"); 
+    resetButton.classList.add("reset-btn", "btn"); 
+    resetButton.title = "Reset";
+    const resetIcon = document.createElement("i");
+    resetIcon.className = "fa-solid fa-rotate-left";
+    resetButton.appendChild(resetIcon);
+    resetButton.addEventListener('click', function() { resetTimer(currentTimer); });
+
+    // Restart Button
+    const restartButton = document.createElement("button"); 
+    restartButton.classList.add("restart-btn", "btn"); 
+    restartButton.title = "Restart";
+    const restartIcon = document.createElement("i");
+    restartIcon.className = "fa-solid fa-arrows-rotate";
+    restartButton.appendChild(restartIcon);
+    restartButton.addEventListener('click', function() { restartTimer(currentTimer); });
+
+    // Remove Button
+    const removeButton = document.createElement("button"); 
+    removeButton.classList.add("remove-btn", "btn"); 
+    removeButton.title = "Remove";
+    const removeIcon = document.createElement("i");
+    removeIcon.className = "fa-solid fa-trash-can";
+    removeButton.appendChild(removeIcon);
+    removeButton.addEventListener('click', function() { removeTimer(currentTimer); });
     
-    [timerName, timerEmoji, resetButton, toggleButton, removeButton].forEach(el => Object.assign(el.style, { cursor: "pointer" }));
-    buttonDiv.appendChild(timerText); buttonDiv.appendChild(toggleButton); buttonDiv.appendChild(resetButton); buttonDiv.appendChild(removeButton);
+    [timerName, timerEmoji, resetButton, toggleButton, restartButton, removeButton].forEach(el => Object.assign(el.style, { cursor: "pointer" }));
+    
+    buttonDiv.appendChild(timerText); 
+    buttonDiv.appendChild(toggleButton); 
+    buttonDiv.appendChild(resetButton); 
+    buttonDiv.appendChild(restartButton); 
+    buttonDiv.appendChild(removeButton);
 }
 
 function parseTimeString(str) {
@@ -468,7 +540,6 @@ function applyNewRemainingTime(timer, seconds) {
 // =====================================================================
 // CUSTOM ALARM LOGIC (Specific Time of Day)
 // =====================================================================
-
 function createCustomAlarm() {
     const modal = document.getElementById('customAlarmModal');
     if (!modal) return;
@@ -493,21 +564,13 @@ function submitCustomAlarmForm() {
         alert('Please select a valid time.');
         return;
     }
-
-    // 1. Parse the selected target time
     const [hours, minutes] = timeInput.value.split(':').map(Number);
     const now = new Date();
     const targetTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
-
-    // 2. If the selected time has already passed today, set it for tomorrow
     if (targetTime.getTime() <= now.getTime()) {
         targetTime.setDate(targetTime.getDate() + 1);
     }
-
-    // 3. Calculate total duration in seconds
     const totalSeconds = Math.ceil((targetTime.getTime() - now.getTime()) / 1000);
-
-    // 4. Create the timer (bypassing the 'alignment' logic to ensure exact firing)
     const newTimer = {
         timerid: Date.now(),
         name: name,
@@ -526,7 +589,6 @@ function submitCustomAlarmForm() {
     closeCustomAlarmModal();
 }
 
-// 5. Wire up the Modal Buttons
 ;(function initCustomAlarmModal() {
     try {
         const createBtn = document.getElementById('createCustomAlarmBtn');
@@ -552,7 +614,6 @@ const fallbackTimerSounds = [
     { name: 'Bomboclat!', src: 'audio/timer_sounds/bomboclat.wav' },
     { name: 'Shleep', src: 'audio/timer_sounds/shleep.m4a' }
 ];
-
 let timerAlarmSounds = [];
 let activeAlarmAudio = null;
 let previewAlarmAudio = null;
@@ -575,31 +636,25 @@ function unlockTimerAudio() {
         audio.currentTime = 0;
         audio.muted = false;
         timerAudioUnlocked = true;
-    }).catch(() => {
-        // The preview button remains available if the browser rejects muted playback.
-    });
+    }).catch(() => {});
 }
 
 function setTimerSoundOptions(sounds) {
     const picker = document.getElementById('timerSoundSelect');
     if (!picker) return;
-
     const savedSound = localStorage.getItem(timerSoundStorageKey);
     picker.innerHTML = '';
     timerAlarmSounds = sounds;
-
     sounds.forEach(sound => {
         const option = document.createElement('option');
         option.value = sound.src;
         option.textContent = sound.name;
         picker.appendChild(option);
     });
-
     if (sounds.length === 0) {
         picker.add(new Option('No audio files found', ''));
         return;
     }
-
     picker.value = sounds.some(sound => sound.src === savedSound) ? savedSound : sounds[0].src;
     localStorage.setItem(timerSoundStorageKey, picker.value);
 }
@@ -611,7 +666,6 @@ async function loadTimerSoundOptions() {
         if (!response.ok) throw new Error(`Sound list request failed: ${response.status}`);
         const entries = await response.json();
         if (!Array.isArray(entries)) throw new Error('Sound list must be a JSON array.');
-
         const sounds = entries
             .filter(entry => entry && typeof entry.name === 'string' && typeof entry.src === 'string')
             .map(entry => ({ name: entry.name, src: new URL(entry.src, response.url).href }));
@@ -647,10 +701,8 @@ window.playActiveAlarm = function() {
     window.stopActiveAlarm();
     activeAlarmAudio = new Audio(getSelectedTimerSound());
     activeAlarmAudio.loop = false;
-    activeAlarmAudio.addEventListener('error', () => {
-    }, { once: true });
-    activeAlarmAudio.play().then(() => {
-    }).catch(error => {
+    activeAlarmAudio.addEventListener('error', () => {}, { once: true });
+    activeAlarmAudio.play().then(() => {}).catch(error => {
         console.warn('Timer alarm playback was blocked or the sound could not be loaded.', error);
     });
 };
@@ -658,7 +710,6 @@ window.playActiveAlarm = function() {
 ;(function initTimerSoundPicker() {
     const picker = document.getElementById('timerSoundSelect');
     const previewButton = document.getElementById('previewTimerSoundBtn');
-
     if (picker) {
         picker.addEventListener('change', () => {
             localStorage.setItem(timerSoundStorageKey, picker.value);
@@ -671,14 +722,12 @@ window.playActiveAlarm = function() {
             }
         });
     }
-
     if (previewButton) {
         previewButton.addEventListener('click', () => {
             if (isTimerSoundPreviewPlaying) {
                 window.stopActiveAlarm();
                 return;
             }
-
             window.stopActiveAlarm();
             isTimerSoundPreviewPlaying = true;
             setPreviewButtonState(true);
@@ -687,14 +736,12 @@ window.playActiveAlarm = function() {
             previewAlarmAudio.addEventListener('error', () => {
                 window.stopActiveAlarm();
             }, { once: true });
-            previewAlarmAudio.play().then(() => {
-            }).catch(error => {
+            previewAlarmAudio.play().then(() => {}).catch(error => {
                 window.stopActiveAlarm();
                 console.warn('Timer sound preview could not be played.', error);
             });
         });
     }
-
     document.addEventListener('click', unlockTimerAudio, { once: true });
     loadTimerSoundOptions();
 })();
