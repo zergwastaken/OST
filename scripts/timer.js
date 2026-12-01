@@ -549,8 +549,10 @@ const timerSoundStorageKey = 'timerAlarmSound';
 const fallbackTimerSounds = [
     { name: 'Alarm', src: 'audio/timer_sounds/alarm.mp3' },
     { name: 'Quack', src: 'audio/timer_sounds/quack.m4a' },
+    { name: 'Bomboclat!', src: 'audio/timer_sounds/bomboclat.wav' },
     { name: 'Shleep', src: 'audio/timer_sounds/shleep.m4a' }
 ];
+
 let timerAlarmSounds = [];
 let activeAlarmAudio = null;
 let previewAlarmAudio = null;
