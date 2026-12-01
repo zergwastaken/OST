@@ -53,6 +53,21 @@
   ],
   "updates": [
     {
+      "date": "30NOV26",
+      "version": "v3.0.5",
+      "description": "<b>Added BOMBOCLAT! 💥</b>"
+    },
+    {
+      "date": "04NOV26",
+      "version": "v3.0.4",
+      "description": "<b>Added Neko:</b> I have added Neko the cat that follows yours mouse (cursor). I added this because my wife likes cats and I thought she would think it was cool"
+    },
+    {
+      "date": "04NOV26",
+      "version": "v3.0.3",
+      "description": "<b>Timer Noise:</b> I have fixed a bug/issue where the timer audio loops over and over."
+    },
+    {
       "date": "31OCT26",
       "version": "v3.0.2",
       "description": "<b>Update To Resources Page:</b> I have added military ranks."
